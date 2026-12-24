@@ -3,7 +3,7 @@ const SUPABASE_URL = "https://jcreiuldnsdttwvusduf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjcmVpdWxkbnNkdHR3dnVzZHVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwMTQxMTAsImV4cCI6MjExMzU5MDExMH0.GCXgOlPBkPJ8k2Fp0InOoZ5pWVovbzOEPfQY7Arg6uM";
 const BUCKET_NAME = "dokumen-pribadi";
 
-const sb = window.sb.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // State global
 let currentUser = null;
@@ -196,14 +196,12 @@ uploadForm.addEventListener("submit", async (e) => {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const fileKey = `${currentUser.id}/${Date.now()}_${safeName}`;
 
-    // 1. Upload file ke Supabase Storage
     const { error: storageErr } = await sb.storage
       .from(BUCKET_NAME)
       .upload(fileKey, file);
 
     if (storageErr) throw storageErr;
 
-    // 2. Simpan metadata ke tabel documents
     const { error: dbErr } = await sb.from("documents").insert({
       title,
       category,
