@@ -1,9 +1,9 @@
 // === KONFIGURASI SUPABASE ===
-const SUPABASE_URL = "GANTI_DENGAN_PROJECT_URL";
-const SUPABASE_ANON_KEY = "GANTI_DENGAN_ANON_KEY";
+const SUPABASE_URL = "https://jcreiuldnsdttwvusduf.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjcmVpdWxkbnNkdHR3dnVzZHVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwMTQxMTAsImV4cCI6MjExMzU5MDExMH0.GCXgOlPBkPJ8k2Fp0InOoZ5pWVovbzOEPfQY7Arg6uM";
 const BUCKET_NAME = "dokumen-pribadi";
 
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = window.sb.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // State global
 let currentUser = null;
@@ -64,7 +64,7 @@ function formatBytes(bytes) {
 
 // === AUTENTIKASI & WHITELIST ===
 async function initAuth() {
-  const { data: { session } } = await supabase.auth.getSession();
+  const { data: { session } } = await sb.auth.getSession();
   if (!session) {
     showScreen("login");
     return;
@@ -73,7 +73,7 @@ async function initAuth() {
   currentUser = session.user;
 
   // Cek apakah email terdaftar di tabel allowed_users
-  const { data: allowed, error } = await supabase
+  const { data: allowed, error } = await sb
     .from("allowed_users")
     .select("email, name, role")
     .eq("email", currentUser.email)
@@ -92,14 +92,14 @@ async function initAuth() {
 }
 
 document.getElementById("btn-login").addEventListener("click", async () => {
-  await supabase.auth.signInWithOAuth({
+  await sb.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: window.location.origin }
   });
 });
 
 async function handleLogout() {
-  await supabase.auth.signOut();
+  await sb.auth.signOut();
   window.location.reload();
 }
 
@@ -109,7 +109,7 @@ document.getElementById("btn-logout-denied").addEventListener("click", handleLog
 // === AMBIL & TAMPILKAN DOKUMEN ===
 async function loadDocuments() {
   docListEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Mengambil daftar dokumen...</p>`;
-  const { data, error } = await supabase
+  const { data, error } = await sb
     .from("documents")
     .select("*")
     .order("created_at", { ascending: false });
@@ -197,14 +197,14 @@ uploadForm.addEventListener("submit", async (e) => {
     const fileKey = `${currentUser.id}/${Date.now()}_${safeName}`;
 
     // 1. Upload file ke Supabase Storage
-    const { error: storageErr } = await supabase.storage
+    const { error: storageErr } = await sb.storage
       .from(BUCKET_NAME)
       .upload(fileKey, file);
 
     if (storageErr) throw storageErr;
 
     // 2. Simpan metadata ke tabel documents
-    const { error: dbErr } = await supabase.from("documents").insert({
+    const { error: dbErr } = await sb.from("documents").insert({
       title,
       category,
       file_name: file.name,
@@ -233,7 +233,7 @@ uploadForm.addEventListener("submit", async (e) => {
 
 // === BUKA / UNDUH FILE (SIGNED URL 60 DETIK) ===
 window.openDocument = async (fileKey) => {
-  const { data, error } = await supabase.storage
+  const { data, error } = await sb.storage
     .from(BUCKET_NAME)
     .createSignedUrl(fileKey, 60);
 
@@ -248,7 +248,7 @@ window.openDocument = async (fileKey) => {
 window.deleteDocument = async (id, fileKey) => {
   if (!confirm("Yakin ingin menghapus dokumen ini secara permanen?")) return;
 
-  const { error: storageErr } = await supabase.storage
+  const { error: storageErr } = await sb.storage
     .from(BUCKET_NAME)
     .remove([fileKey]);
 
@@ -257,7 +257,7 @@ window.deleteDocument = async (id, fileKey) => {
     return;
   }
 
-  const { error: dbErr } = await supabase
+  const { error: dbErr } = await sb
     .from("documents")
     .delete()
     .eq("id", id);
