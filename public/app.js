@@ -1,9 +1,36 @@
+// === TEMA TAMPILAN ===
+const themeToggle = document.getElementById("theme-toggle");
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+let themePreference = "system";
+try {
+  const savedTheme = localStorage.getItem("arga-theme");
+  if (["system", "light", "dark"].includes(savedTheme)) themePreference = savedTheme;
+} catch {}
+function applyTheme() {
+  const dark = themePreference === "dark" || (themePreference === "system" && systemTheme.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  if (themeToggle) {
+    themeToggle.setAttribute("aria-pressed", String(dark));
+    themeToggle.setAttribute("aria-label", dark ? "Aktifkan mode terang" : "Aktifkan mode gelap");
+    themeToggle.title = dark ? "Mode terang" : "Mode gelap";
+  }
+}
+applyTheme();
+themeToggle?.addEventListener("click", () => {
+  themePreference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("arga-theme", themePreference); } catch {}
+  applyTheme();
+});
+systemTheme.addEventListener("change", () => {
+  if (themePreference === "system") applyTheme();
+});
+
 // === KONFIGURASI SUPABASE ===
 const SUPABASE_URL = "https://jcreiuldnsdttwvusduf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjcmVpdWxkbnNkdHR3dnVzZHVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwMTQxMTAsImV4cCI6MjExMzU5MDExMH0.GCXgOlPBkPJ8k2Fp0InOoZ5pWVovbzOEPfQY7Arg6uM";
 const BUCKET_NAME = "dokumen-pribadi";
 const MAX_STORAGE_BYTES = 1024 * 1024 * 1024; // 1 GB
-const CATEGORIES = ["Identitas", "Pendidikan", "Keuangan", "Properti", "Kesehatan", "Umum"];
+const CATEGORIES = ["Identitas", "Pendidikan", "Keuangan", "Properti", "Kesehatan", "Transportasi", "Sertifikat", "Umum"];
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -38,20 +65,89 @@ function refreshIcons() {
   if (window.lucide) window.lucide.createIcons();
 }
 
-function showToast(message, type = "success") {
+let activeFeedbackDismiss = null;
+function showToast(message, type = "success", options = {}) {
+  activeFeedbackDismiss?.(true);
+  const { actions = [] } = options;
   const el = document.createElement("div");
-  const styles = type === "error"
-    ? "bg-red-600 text-white"
-    : type === "info"
-    ? "bg-slate-800 text-white"
-    : "bg-slate-900 text-white";
-  el.className = `${styles} pointer-events-auto text-xs font-medium px-4 py-3 rounded-xl shadow-lg transition-all duration-300`;
-  el.textContent = message;
+  el.className = "app-toast";
+  el.dataset.type = type;
+  el.setAttribute("role", type === "confirm" ? "dialog" : "status");
+  if (type === "confirm") {
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-labelledby", "feedback-message");
+  }
+  const symbol = document.createElement("span");
+  symbol.className = "toast-symbol";
+  symbol.setAttribute("aria-hidden", "true");
+  if (type === "success") {
+    symbol.innerHTML = '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path class="check-stroke" d="M7 16l6 6L25 9"/></svg>';
+  } else if (type === "delete") {
+    symbol.innerHTML = '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><g class="bin-lid"><path d="M7 10h18M13 10V7h6v3"/></g><path class="bin-body" d="M9 13l1 12h12l1-12M14 15v7M18 15v7"/></svg>';
+  } else if (type === "loading") {
+    symbol.innerHTML = '<svg class="feedback-spinner" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M25 16a9 9 0 1 1-9-9"/></svg>';
+  } else {
+    symbol.textContent = ({ error: "!", info: "i", confirm: "?" })[type] || "i";
+  }
+  const text = document.createElement("span");
+  text.id = "feedback-message";
+  text.className = "toast-message";
+  text.textContent = message;
+  el.append(symbol, text);
+  let closed = false;
+  let resultTimer;
+  const dismiss = (immediate = false) => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(resultTimer);
+    if (activeFeedbackDismiss === dismiss) activeFeedbackDismiss = null;
+    if (immediate) { el.remove(); return; }
+    el.classList.add("leaving");
+    setTimeout(() => el.remove(), 230);
+  };
+  actions.forEach(({ label, onClick }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "toast-choice";
+    button.textContent = label;
+    button.addEventListener("click", () => { dismiss(); onClick(); });
+    el.appendChild(button);
+  });
   toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = "0";
-    setTimeout(() => el.remove(), 300);
-  }, 3000);
+  activeFeedbackDismiss = dismiss;
+  if (type === "confirm") {
+    el.addEventListener("keydown", event => {
+      const buttons = [...el.querySelectorAll("button")];
+      if (event.key === "Escape") { event.stopPropagation(); buttons[0]?.click(); }
+      if (event.key === "Tab" && event.shiftKey && document.activeElement === buttons[0]) {
+        event.preventDefault(); buttons.at(-1)?.focus();
+      } else if (event.key === "Tab" && !event.shiftKey && document.activeElement === buttons.at(-1)) {
+        event.preventDefault(); buttons[0]?.focus();
+      }
+    });
+  }
+  if (type !== "loading" && type !== "confirm") {
+    resultTimer = setTimeout(dismiss, type === "error" ? 2800 : 1550);
+  }
+  return dismiss;
+}
+
+function confirmToast(message, confirmLabel) {
+  return new Promise(resolve => {
+    const previousFocus = document.activeElement;
+    const finish = (answer) => {
+      if (previousFocus?.isConnected) previousFocus.focus();
+      resolve(answer);
+    };
+    showToast(message, "confirm", {
+      duration: 0,
+      actions: [
+        { label: "Batal", onClick: () => finish(false) },
+        { label: confirmLabel, onClick: () => finish(true) }
+      ]
+    });
+    toastContainer.lastElementChild?.querySelector("button")?.focus();
+  });
 }
 
 // === PWA ===
@@ -151,9 +247,11 @@ window.closeUploadModal = () => {
   fileLabel.textContent = "Pilih atau seret file ke sini";
 };
 
+let detailReturnFocus = null;
 window.openDetailDrawer = (id) => {
   const doc = allDocuments.find((d) => String(d.id) === String(id));
   if (!doc) return;
+  if (detailDrawer.classList.contains("hidden")) detailReturnFocus = document.activeElement;
   const visual = getFileVisual(doc.file_name);
   const canDelete = doc.owner_id === currentUser.id || userRole === "admin";
 
@@ -181,17 +279,85 @@ window.openDetailDrawer = (id) => {
     <button data-action="open" data-id="${esc(doc.id)}" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-2.5 rounded-xl transition">
       Buka / Unduh
     </button>
-    ${canDelete ? `<button data-action="edit" data-id="${esc(doc.id)}" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-semibold">Edit</button>` : ""}
+    ${canDelete ? `<button id="detail-edit" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-semibold">Edit</button>` : ""}
     ${canDelete ? `<button data-action="delete" data-id="${esc(doc.id)}" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition">Hapus</button>` : ""}
   `;
 
   detailDrawer.classList.remove("hidden");
   refreshIcons();
+  document.getElementById("detail-edit")?.addEventListener("click", () => editDetailInline(doc));
+  document.getElementById("detail-close").focus();
 };
+
+function editDetailInline(doc) {
+  const content = document.getElementById("detail-content");
+  const actions = document.getElementById("detail-actions");
+  content.innerHTML = `
+    <form id="detail-inline-form" class="space-y-4">
+      <div>
+        <label for="detail-title-input" class="block text-sm font-semibold mb-1.5">Judul dokumen</label>
+        <input id="detail-title-input" class="detail-field" required value="${esc(doc.title)}">
+      </div>
+      <div>
+        <label for="detail-category-input" class="block text-sm font-semibold mb-1.5">Kategori</label>
+        <select id="detail-category-input" class="detail-field">
+          ${CATEGORIES.map(cat => `<option value="${esc(cat)}" ${cat === doc.category ? "selected" : ""}>${esc(cat)}</option>`).join("")}
+        </select>
+      </div>
+      <p class="text-xs text-slate-500 break-words">File: ${esc(doc.file_name)}</p>
+    </form>`;
+  actions.innerHTML = `
+    <button id="detail-cancel" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600">Batal</button>
+    <button type="submit" form="detail-inline-form" id="detail-save" class="flex-1 bg-slate-900 text-white text-sm font-semibold py-2.5 rounded-xl">Simpan perubahan</button>`;
+  document.getElementById("detail-cancel").onclick = () => window.openDetailDrawer(doc.id);
+  document.getElementById("detail-inline-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const title = document.getElementById("detail-title-input").value.trim();
+    if (!title) return;
+    const category = document.getElementById("detail-category-input").value;
+    const save = document.getElementById("detail-save");
+    save.disabled = true;
+    save.textContent = "Menyimpan...";
+    const dismissSaving = showToast("Menyimpan perubahan...", "loading", { duration: 0 });
+    try {
+      const { data, error } = await sb.from("documents").update({ title, category }).eq("id", doc.id).select("id");
+      if (error || !data?.length) throw error || new Error("Perubahan tidak tersimpan.");
+      await loadDocuments();
+      window.openDetailDrawer(doc.id);
+      showToast("Perubahan disimpan.");
+    } catch (error) {
+      showToast("Gagal menyimpan: " + error.message, "error");
+      save.disabled = false;
+      save.textContent = "Simpan perubahan";
+    } finally {
+      dismissSaving();
+    }
+  };
+  document.getElementById("detail-title-input").focus();
+}
 
 window.closeDetailDrawer = () => {
   detailDrawer.classList.add("hidden");
+  if (detailReturnFocus?.isConnected) detailReturnFocus.focus();
+  detailReturnFocus = null;
 };
+
+detailDrawer.addEventListener("click", (event) => {
+  if (event.target === detailDrawer) window.closeDetailDrawer();
+});
+detailDrawer.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const controls = [...detailDrawer.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]")];
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+});
 
 fileInput?.addEventListener("change", () => {
   if (fileInput.files[0]) {
@@ -242,9 +408,22 @@ async function handleLogout() {
   await sb.auth.signOut();
   window.location.reload();
 }
-document.getElementById("btn-logout-desktop")?.addEventListener("click", handleLogout);
-document.getElementById("btn-logout-mobile")?.addEventListener("click", handleLogout);
-document.getElementById("btn-logout-denied")?.addEventListener("click", handleLogout);
+let logoutConfirmationOpen = false;
+async function requestLogout() {
+  if (logoutConfirmationOpen) return;
+  logoutConfirmationOpen = true;
+  try {
+    if (await confirmToast("Keluar dari akun sekarang?", "Keluar")) {
+      showToast("Sedang keluar...", "loading");
+      await handleLogout();
+    }
+  } finally {
+    logoutConfirmationOpen = false;
+  }
+}
+document.getElementById("btn-logout-desktop")?.addEventListener("click", requestLogout);
+document.getElementById("btn-logout-mobile")?.addEventListener("click", requestLogout);
+document.getElementById("btn-logout-denied")?.addEventListener("click", requestLogout);
 
 // === NAVIGATION & FILTERS ===
 document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -260,6 +439,7 @@ document.querySelectorAll(".nav-btn").forEach((btn) => {
 function updateNavUI() {
   document.querySelectorAll(".nav-btn").forEach((b) => {
     const active = b.dataset.nav === currentScope && currentCategory === "ALL";
+    b.setAttribute("aria-pressed", String(active));
     if (b.closest("aside")) {
       b.className = `nav-btn w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition ${
         active ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -370,6 +550,14 @@ function updateStats() {
 
 function renderDocuments() {
   const q = (searchInput?.value || "").toLowerCase();
+  document.getElementById("view-list").setAttribute("aria-pressed", String(viewMode === "list"));
+  document.getElementById("view-grid").setAttribute("aria-pressed", String(viewMode === "grid"));
+  const homeActive = !showAllOnMobile && !q && currentScope === "ALL" && currentCategory === "ALL";
+  [["nav-home", homeActive], ["nav-all", !homeActive]].forEach(([id, active]) => {
+    const button = document.getElementById(id);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
 
   const filtered = allDocuments
     .filter((doc) => {
@@ -501,6 +689,7 @@ uploadForm?.addEventListener("submit", async (e) => {
 
   btnUpload.disabled = true;
   btnUpload.textContent = "Mengunggah...";
+  const dismissSaving = showToast("Menyimpan dokumen...", "loading", { duration: 0 });
 
   try {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -528,6 +717,7 @@ uploadForm?.addEventListener("submit", async (e) => {
   } catch (err) {
     showToast("Gagal upload: " + err.message, "error");
   } finally {
+    dismissSaving();
     btnUpload.disabled = false;
     btnUpload.textContent = "Simpan Dokumen";
   }
@@ -542,27 +732,143 @@ window.openDocument = async (fileKey) => {
   }
   const doc = allDocuments.find((d) => d.file_key === fileKey);
   const isImage = /\.(jpe?g|png|webp)$/i.test(fileKey);
+  const isPdf = /\.pdf$/i.test(fileKey) || doc?.mime_type === "application/pdf";
+  resetPdfPreview();
   document.getElementById("preview-title").textContent = doc ? doc.title : "Dokumen";
-  document.getElementById("preview-body").innerHTML = isImage
+  document.getElementById("preview-body").innerHTML = isPdf ? ""
+    : isImage
     ? `<img src="${esc(data.signedUrl)}" alt="" class="max-w-full max-h-full object-contain">`
     : `<a href="${esc(data.signedUrl)}" target="_blank" rel="noopener" class="px-6 py-4 rounded-2xl bg-white text-slate-900 font-semibold">Buka file</a>`;
   document.getElementById("preview").classList.remove("hidden");
+  if (isPdf) await openPdfPreview(data.signedUrl);
 };
 
+// Penampil PDF di dalam aplikasi
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/";
+let pdfLibraryPromise;
+let pdfTask = null;
+let pdfDocument = null;
+let pdfRender = null;
+let pdfGeneration = 0;
+let pdfPage = 1;
+let pdfZoom = 1;
+const pdfBody = document.getElementById("preview-body");
+const pdfToolbar = document.getElementById("pdf-toolbar");
+
+function getPdfLibrary() {
+  pdfLibraryPromise ||= import(PDFJS_BASE + "pdf.mjs").catch(error => {
+    pdfLibraryPromise = null;
+    throw error;
+  });
+  return pdfLibraryPromise;
+}
+
+function resetPdfPreview() {
+  pdfGeneration++;
+  pdfRender?.cancel();
+  pdfRender = null;
+  if (pdfTask) pdfTask.destroy().catch(() => {});
+  pdfTask = null;
+  pdfDocument = null;
+  pdfPage = 1;
+  pdfZoom = 1;
+  pdfToolbar.hidden = true;
+  pdfBody.classList.remove("pdf-mode");
+  pdfBody.innerHTML = "";
+}
+
+async function openPdfPreview(url) {
+  const generation = pdfGeneration;
+  pdfToolbar.hidden = false;
+  document.getElementById("pdf-external").href = url;
+  pdfBody.classList.add("pdf-mode");
+  pdfBody.textContent = "Memuat PDF...";
+  updatePdfControls();
+  try {
+    const library = await getPdfLibrary();
+    if (generation !== pdfGeneration) return;
+    library.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.mjs";
+    pdfTask = library.getDocument({ url });
+    const documentPdf = await pdfTask.promise;
+    if (generation !== pdfGeneration) return;
+    pdfDocument = documentPdf;
+    await renderPdfPage();
+  } catch (error) {
+    if (generation === pdfGeneration) pdfBody.textContent = "PDF gagal dimuat. Coba tombol Buka terpisah.";
+  }
+}
+
+function updatePdfControls() {
+  const count = pdfDocument?.numPages || 0;
+  document.getElementById("pdf-page-label").textContent = count ? `${pdfPage} / ${count}` : "Halaman";
+  document.getElementById("pdf-prev").disabled = !count || pdfPage <= 1;
+  document.getElementById("pdf-next").disabled = !count || pdfPage >= count;
+  document.getElementById("pdf-zoom-out").disabled = !count || pdfZoom <= 0.75;
+  document.getElementById("pdf-zoom-in").disabled = !count || pdfZoom >= 2.5;
+}
+
+async function renderPdfPage() {
+  if (!pdfDocument) return;
+  const generation = ++pdfGeneration;
+  pdfRender?.cancel();
+  updatePdfControls();
+  try {
+    const page = await pdfDocument.getPage(pdfPage);
+    if (generation !== pdfGeneration) return;
+    const base = page.getViewport({ scale: 1 });
+    const fit = Math.max(1, pdfBody.clientWidth - 24) / base.width;
+    const viewport = page.getViewport({ scale: fit * pdfZoom });
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    canvas.style.width = viewport.width + "px";
+    canvas.style.height = viewport.height + "px";
+    canvas.setAttribute("aria-label", "Halaman PDF " + pdfPage);
+    canvas.setAttribute("role", "img");
+    const context = canvas.getContext("2d");
+    const task = page.render({ canvas, canvasContext: context, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
+    pdfRender = task;
+    await task.promise;
+    if (generation !== pdfGeneration) return;
+    pdfBody.replaceChildren(canvas);
+    pdfBody.scrollTop = 0;
+    pdfRender = null;
+  } catch (error) {
+    if (generation === pdfGeneration && error.name !== "RenderingCancelledException") {
+      pdfBody.textContent = "Halaman gagal ditampilkan. Coba tombol Buka terpisah.";
+    }
+  }
+}
+
+document.getElementById("pdf-prev").onclick = () => { if (pdfPage > 1) { pdfPage--; renderPdfPage(); } };
+document.getElementById("pdf-next").onclick = () => { if (pdfDocument && pdfPage < pdfDocument.numPages) { pdfPage++; renderPdfPage(); } };
+document.getElementById("pdf-zoom-out").onclick = () => { pdfZoom = Math.max(.75, pdfZoom - .25); renderPdfPage(); };
+document.getElementById("pdf-zoom-in").onclick = () => { pdfZoom = Math.min(2.5, pdfZoom + .25); renderPdfPage(); };
+let pdfResizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(pdfResizeTimer);
+  if (pdfDocument) pdfResizeTimer = setTimeout(renderPdfPage, 150);
+});
+
 window.deleteDocument = async (id, fileKey) => {
-  if (!confirm("Hapus dokumen ini secara permanen?")) return;
+  if (!(await confirmToast("Hapus dokumen secara permanen?", "Hapus"))) return;
+  const dismissDeleting = showToast("Menghapus dokumen...", "loading", { duration: 0 });
   const { error: storageErr } = await sb.storage.from(BUCKET_NAME).remove([fileKey]);
   if (storageErr) {
+    dismissDeleting();
     showToast("Gagal hapus file: " + storageErr.message, "error");
     return;
   }
   const { error: dbErr } = await sb.from("documents").delete().eq("id", id);
   if (dbErr) {
+    dismissDeleting();
     showToast("Gagal hapus data: " + dbErr.message, "error");
     return;
   }
   closeDetailDrawer();
-  showToast("Dokumen berhasil dihapus.", "info");
+  dismissDeleting();
+  showToast("Dokumen berhasil dihapus.", "delete");
   await loadDocuments();
 };
 
@@ -585,8 +891,111 @@ function mobileRow(doc) {
     </div>`;
 }
 
+function mobileCard(doc) {
+  const visual = getFileVisual(doc.file_name);
+  return `
+    <article class="mobile-doc-card">
+      <button data-action="open" data-id="${esc(doc.id)}" class="card-open" aria-label="Buka ${esc(doc.title)}">
+        <span class="card-preview" data-preview-id="${esc(doc.id)}">
+          <span class="card-icon ${visual.cls}"><i data-lucide="${visual.icon}" class="w-6 h-6"></i></span>
+        </span>
+        <span class="card-caption">
+          <span class="card-title">${esc(doc.title)}</span>
+          <span class="card-meta">${esc(doc.category)} · ${visual.label}</span>
+        </span>
+      </button>
+      <button data-action="detail" data-id="${esc(doc.id)}" class="card-detail" aria-label="Detail ${esc(doc.title)}">
+        <i data-lucide="more-vertical" class="w-5 h-5"></i>
+      </button>
+    </article>`;
+}
+
+let thumbnailObserver = null;
+const thumbnailQueue = [];
+const thumbnailCache = new Map();
+let thumbnailWorkers = 0;
+
+function queueThumbnail(element) {
+  thumbnailQueue.push(element);
+  pumpThumbnails();
+}
+
+function pumpThumbnails() {
+  while (thumbnailWorkers < 2 && thumbnailQueue.length) {
+    const element = thumbnailQueue.shift();
+    if (!element.isConnected) continue;
+    thumbnailWorkers++;
+    loadThumbnail(element).catch(() => {}).finally(() => {
+      thumbnailWorkers--;
+      pumpThumbnails();
+    });
+  }
+}
+
+async function loadThumbnail(element) {
+  const doc = allDocuments.find(item => String(item.id) === element.dataset.previewId);
+  if (!doc) return;
+  const isPdf = /\.pdf$/i.test(doc.file_name) || doc.mime_type === "application/pdf";
+  const isImage = /\.(jpe?g|png|webp)$/i.test(doc.file_name);
+  if (!isPdf && !isImage) return;
+  let cached = thumbnailCache.get(doc.file_key);
+  if (!cached || cached.expires < Date.now()) {
+    const { data, error } = await sb.storage.from(BUCKET_NAME).createSignedUrl(doc.file_key, 300);
+    if (error || !element.isConnected) return;
+    let source = data.signedUrl;
+    if (isPdf) {
+      const library = await getPdfLibrary();
+      library.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.mjs";
+      const task = library.getDocument({ url: source });
+      try {
+        const pdf = await task.promise;
+        const page = await pdf.getPage(1);
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min((element.clientWidth || 140) / base.width, (element.clientHeight || 90) / base.height) * 1.5;
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext("2d");
+        await page.render({ canvas, canvasContext: context, viewport }).promise;
+        source = canvas.toDataURL("image/png");
+      } finally {
+        await task.destroy().catch(() => {});
+      }
+    }
+    cached = { source, expires: Date.now() + 240000 };
+    if (thumbnailCache.size >= 50) thumbnailCache.delete(thumbnailCache.keys().next().value);
+    thumbnailCache.set(doc.file_key, cached);
+  }
+  const image = new Image();
+  image.alt = "";
+  image.onload = () => {
+    if (element.isConnected) element.replaceChildren(image);
+  };
+  image.src = cached.source;
+}
+
+function observeThumbnails() {
+  const elements = [...docListEl.querySelectorAll("[data-preview-id]")];
+  if (!("IntersectionObserver" in window)) {
+    elements.forEach(queueThumbnail);
+    return;
+  }
+  thumbnailObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        thumbnailObserver?.unobserve(entry.target);
+        queueThumbnail(entry.target);
+      }
+    });
+  }, { rootMargin: "100px" });
+  elements.forEach(element => thumbnailObserver.observe(element));
+}
+
 // Mengembalikan true jika tampilan HP sudah digambar di sini
 function renderMobile(filtered, q) {
+  thumbnailObserver?.disconnect();
+  thumbnailObserver = null;
   const mobile = mobileQuery.matches;
   const isHome = mobile && !showAllOnMobile && !q && currentScope === "ALL" && currentCategory === "ALL";
   const home = document.getElementById("mobile-home");
@@ -601,20 +1010,34 @@ function renderMobile(filtered, q) {
       ["Properti", "house", ""],
       ["Pendidikan", "graduation-cap", ""],
       ["Kesehatan", "heart-pulse", ""],
+      ["Transportasi", "car-front", ""],
+      ["Sertifikat", "award", ""],
       ["Umum", "folder", "col-span-2"]
     ];
     home.innerHTML = `
       <div class="grid grid-cols-2 gap-4 p-1">
         ${tiles.map(([cat, icon, cls]) => `
           <button data-cat="${cat}" class="neu ${cls} min-h-[6rem] rounded-3xl p-4 flex flex-col justify-between items-start text-left">
-            <i data-lucide="${icon}" class="w-7 h-7" style="color:var(--accent)"></i>
+            ${cat === "Transportasi" ? `
+              <span class="flex items-center gap-2" style="color:var(--accent)" aria-hidden="true">
+                <i data-lucide="car-front" class="w-7 h-7"></i>
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 8 5 6H3m13 2 3-2h2M5 6 4 3m15 3 1-3M8 8h8l2 5-3 4H9l-3-4z"/>
+                  <path d="M10 17v3a2 2 0 0 0 4 0v-3"/>
+                  <ellipse cx="12" cy="11.5" rx="2.5" ry="1.5"/>
+                </svg>
+              </span>` : `<i data-lucide="${icon}" class="${cat === "Identitas" ? "identity-tile-icon" : "w-7 h-7"} shrink-0" style="color:var(--accent)"></i>`}
             <span><span class="block text-base font-bold">${cat}</span><span class="block text-sm">${allDocuments.filter((d) => d.category === cat).length} dokumen</span></span>
           </button>`).join("")}
       </div>
       <h2 class="text-lg font-bold mt-6 mb-3">Terakhir diunggah</h2>
       <div class="space-y-2">${allDocuments.slice(0, 3).map(mobileRow).join("") || '<p class="text-slate-500">Belum ada dokumen. Ketuk Tambah untuk memotret yang pertama.</p>'}</div>`;
   } else {
-    docListEl.innerHTML = `<div class="space-y-2">${filtered.map(mobileRow).join("") || '<p class="text-center text-slate-500 py-10">Dokumen tidak ditemukan.</p>'}</div>`;
+    const empty = '<p class="text-center text-slate-500 py-10">Dokumen tidak ditemukan.</p>';
+    docListEl.innerHTML = viewMode === "grid"
+      ? (filtered.length ? `<div class="mobile-card-grid">${filtered.map(mobileCard).join("")}</div>` : empty)
+      : (filtered.length ? `<div class="space-y-2">${filtered.map(mobileRow).join("")}</div>` : empty);
+    if (viewMode === "grid") observeThumbnails();
   }
   refreshIcons();
   return true;
@@ -640,7 +1063,13 @@ mobileQuery.addEventListener("change", renderDocuments);
 
 document.getElementById("preview-close").addEventListener("click", () => {
   document.getElementById("preview").classList.add("hidden");
-  document.getElementById("preview-body").innerHTML = "";
+  resetPdfPreview();
+});
+document.addEventListener("keydown", (event) => {
+  const preview = document.getElementById("preview");
+  if (event.key === "Escape" && !preview.classList.contains("hidden")) {
+    document.getElementById("preview-close").click();
+  }
 });
 
 // Kamera: paksa kamera belakang hanya saat tombol kamera ditekan
@@ -662,7 +1091,7 @@ function animateView() {
   const key = [mobileQuery.matches, showAllOnMobile, currentScope, currentCategory, viewMode, !!searchInput.value].join("|");
   if (key === lastView) return;
   lastView = key;
-  ["mobile-home", "toolbar", "doc-list"].forEach((id) => {
+  ["mobile-home", "toolbar", "scope-pills", "doc-list"].forEach((id) => {
     const el = document.getElementById(id);
     el.classList.remove("masuk");
     void el.offsetWidth; // memaksa browser mengulang animasi
@@ -733,6 +1162,7 @@ uploadForm.addEventListener("submit", async (e) => {
   let newKey = null;
   btnUpload.disabled = true;
   btnUpload.textContent = "Menyimpan...";
+  const dismissSaving = showToast("Menyimpan perubahan...", "loading", { duration: 0 });
   try {
     if (file) {
       newKey = `${currentUser.id}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
@@ -751,6 +1181,7 @@ uploadForm.addEventListener("submit", async (e) => {
     if (newKey) await sb.storage.from(BUCKET_NAME).remove([newKey]);
     showToast("Gagal menyimpan: " + err.message, "error");
   } finally {
+    dismissSaving();
     btnUpload.disabled = false;
     btnUpload.textContent = editingDoc ? "Simpan Perubahan" : "Simpan Dokumen";
   }
