@@ -99,6 +99,25 @@ function showScreen(name) {
   refreshIcons();
 }
 
+// Ubah karakter khusus HTML agar data pengguna tampil sebagai teks biasa
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+// Satu penangan klik untuk semua tombol dokumen (pengganti onclick inline)
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const doc = allDocuments.find((d) => String(d.id) === btn.dataset.id);
+  if (!doc) return;
+  if (btn.dataset.action === "open") window.openDocument(doc.file_key);
+  if (btn.dataset.action === "detail") window.openDetailDrawer(doc.id);
+  if (btn.dataset.action === "edit") window.openEdit(doc.id);
+  if (btn.dataset.action === "delete") window.deleteDocument(doc.id, doc.file_key);
+}, true);
+
 function formatBytes(bytes) {
   if (!bytes) return "0 KB";
   const kb = bytes / 1024;
@@ -133,7 +152,7 @@ window.closeUploadModal = () => {
 };
 
 window.openDetailDrawer = (id) => {
-  const doc = allDocuments.find((d) => d.id === id);
+  const doc = allDocuments.find((d) => String(d.id) === String(id));
   if (!doc) return;
   const visual = getFileVisual(doc.file_name);
   const canDelete = doc.owner_id === currentUser.id || userRole === "admin";
@@ -144,25 +163,26 @@ window.openDetailDrawer = (id) => {
         <i data-lucide="${visual.icon}" class="w-6 h-6"></i>
       </div>
       <div class="min-w-0">
-        <h4 class="text-sm font-bold text-slate-900 break-words">${doc.title}</h4>
-        <p class="text-xs text-slate-400 truncate">${doc.file_name}</p>
+        <h4 class="text-sm font-bold text-slate-900 break-words">${esc(doc.title)}</h4>
+        <p class="text-xs text-slate-400 truncate">${esc(doc.file_name)}</p>
       </div>
     </div>
     <div class="border-t border-slate-100 pt-4 space-y-3 text-xs">
-      <div class="flex justify-between"><span class="text-slate-500">Kategori</span><span class="font-medium text-slate-900">${doc.category}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">Kategori</span><span class="font-medium text-slate-900">${esc(doc.category)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Format</span><span class="font-medium text-slate-900">${visual.label}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Ukuran</span><span class="font-medium text-slate-900">${formatBytes(doc.file_size)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Diunggah</span><span class="font-medium text-slate-900">${formatDate(doc.created_at)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Akses</span><span class="font-medium ${doc.is_shared ? "text-emerald-700" : "text-slate-700"}">${doc.is_shared ? "Keluarga" : "Privat"}</span></div>
-      <div class="flex justify-between"><span class="text-slate-500">Pemilik</span><span class="font-medium text-slate-900 truncate max-w-[180px]">${doc.owner_email || "-"}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">Pemilik</span><span class="font-medium text-slate-900 truncate max-w-[180px]">${esc(doc.owner_email || "-")}</span></div>
     </div>
   `;
 
   document.getElementById("detail-actions").innerHTML = `
-    <button onclick="openDocument('${doc.file_key}')" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-2.5 rounded-xl transition">
+    <button data-action="open" data-id="${esc(doc.id)}" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-2.5 rounded-xl transition">
       Buka / Unduh
     </button>
-    ${canDelete ? `<button onclick="deleteDocument('${doc.id}', '${doc.file_key}')" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition">Hapus</button>` : ""}
+    ${canDelete ? `<button data-action="edit" data-id="${esc(doc.id)}" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-semibold">Edit</button>` : ""}
+    ${canDelete ? `<button data-action="delete" data-id="${esc(doc.id)}" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition">Hapus</button>` : ""}
   `;
 
   detailDrawer.classList.remove("hidden");
@@ -202,6 +222,9 @@ async function initAuth() {
 
   userRole = allowed.role;
   document.getElementById("user-name-desktop").textContent = allowed.name;
+  const headerName = allowed.name || currentUser.email;
+  document.getElementById("user-name-header").textContent = headerName;
+  document.getElementById("user-avatar-header").textContent = headerName.charAt(0).toUpperCase();
   document.getElementById("user-role-desktop").textContent = allowed.role;
   document.getElementById("user-avatar").textContent = (allowed.name || "A").charAt(0).toUpperCase();
   showScreen("app");
@@ -367,6 +390,9 @@ function renderDocuments() {
       return new Date(b.created_at) - new Date(a.created_at);
     });
 
+  animateView();
+  if (renderMobile(filtered, q)) return;
+
   if (filtered.length === 0) {
     docListEl.innerHTML = `
       <div class="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center">
@@ -406,12 +432,12 @@ function renderDocuments() {
                         <i data-lucide="${v.icon}" class="w-4 h-4"></i>
                       </div>
                       <div class="min-w-0">
-                        <p class="text-xs sm:text-sm font-semibold text-slate-900 truncate max-w-[200px] sm:max-w-xs">${doc.title}</p>
-                        <p class="text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-xs">${doc.file_name}</p>
+                        <p class="text-xs sm:text-sm font-semibold text-slate-900 truncate max-w-[200px] sm:max-w-xs">${esc(doc.title)}</p>
+                        <p class="text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-xs">${esc(doc.file_name)}</p>
                       </div>
                     </div>
                   </td>
-                  <td class="py-3 px-4 hidden sm:table-cell text-xs text-slate-600">${doc.category}</td>
+                  <td class="py-3 px-4 hidden sm:table-cell text-xs text-slate-600">${esc(doc.category)}</td>
                   <td class="py-3 px-4 hidden md:table-cell">
                     ${doc.is_shared
                       ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Keluarga</span>`
@@ -420,8 +446,8 @@ function renderDocuments() {
                   <td class="py-3 px-4 hidden md:table-cell text-xs text-slate-500">${formatBytes(doc.file_size)}</td>
                   <td class="py-3 px-4 hidden lg:table-cell text-xs text-slate-500">${formatDate(doc.created_at)}</td>
                   <td class="py-3 px-4 text-right whitespace-nowrap">
-                    <button onclick="openDocument('${doc.file_key}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-medium transition">Buka</button>
-                    <button onclick="openDetailDrawer('${doc.id}')" class="p-1.5 ml-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" title="Detail">
+                    <button data-action="open" data-id="${esc(doc.id)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-medium transition">Buka</button>
+                    <button data-action="detail" data-id="${esc(doc.id)}" class="p-1.5 ml-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" title="Detail">
                       <i data-lucide="info" class="w-4 h-4"></i>
                     </button>
                   </td>
@@ -444,16 +470,16 @@ function renderDocuments() {
                   <div class="w-10 h-10 rounded-xl ${v.cls} flex items-center justify-center">
                     <i data-lucide="${v.icon}" class="w-5 h-5"></i>
                   </div>
-                  <button onclick="openDetailDrawer('${doc.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                  <button data-action="detail" data-id="${esc(doc.id)}" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                     <i data-lucide="more-vertical" class="w-4 h-4"></i>
                   </button>
                 </div>
-                <h3 class="text-sm font-semibold text-slate-900 truncate mb-0.5">${doc.title}</h3>
-                <p class="text-[11px] text-slate-400 truncate mb-4">${doc.category} • ${formatBytes(doc.file_size)}</p>
+                <h3 class="text-sm font-semibold text-slate-900 truncate mb-0.5">${esc(doc.title)}</h3>
+                <p class="text-[11px] text-slate-400 truncate mb-4">${esc(doc.category)} • ${formatBytes(doc.file_size)}</p>
               </div>
               <div class="flex items-center justify-between pt-3 border-t border-slate-100">
                 <span class="text-[10px] font-medium ${doc.is_shared ? "text-emerald-700" : "text-slate-500"}">${doc.is_shared ? "Keluarga" : "Privat"}</span>
-                <button onclick="openDocument('${doc.file_key}')" class="text-xs font-semibold text-slate-900 hover:underline">Buka</button>
+                <button data-action="open" data-id="${esc(doc.id)}" class="text-xs font-semibold text-slate-900 hover:underline">Buka</button>
               </div>
             </div>
           `;
@@ -509,12 +535,18 @@ uploadForm?.addEventListener("submit", async (e) => {
 
 // === BUKA & HAPUS ===
 window.openDocument = async (fileKey) => {
-  const { data, error } = await sb.storage.from(BUCKET_NAME).createSignedUrl(fileKey, 60);
+  const { data, error } = await sb.storage.from(BUCKET_NAME).createSignedUrl(fileKey, 300);
   if (error) {
     showToast("Gagal membuka dokumen: " + error.message, "error");
     return;
   }
-  window.open(data.signedUrl, "_blank");
+  const doc = allDocuments.find((d) => d.file_key === fileKey);
+  const isImage = /\.(jpe?g|png|webp)$/i.test(fileKey);
+  document.getElementById("preview-title").textContent = doc ? doc.title : "Dokumen";
+  document.getElementById("preview-body").innerHTML = isImage
+    ? `<img src="${esc(data.signedUrl)}" alt="" class="max-w-full max-h-full object-contain">`
+    : `<a href="${esc(data.signedUrl)}" target="_blank" rel="noopener" class="px-6 py-4 rounded-2xl bg-white text-slate-900 font-semibold">Buka file</a>`;
+  document.getElementById("preview").classList.remove("hidden");
 };
 
 window.deleteDocument = async (id, fileKey) => {
@@ -533,6 +565,196 @@ window.deleteDocument = async (id, fileKey) => {
   showToast("Dokumen berhasil dihapus.", "info");
   await loadDocuments();
 };
+
+// === TAMPILAN HP ===
+const mobileQuery = window.matchMedia("(max-width: 1023px)");
+let showAllOnMobile = false;
+
+function mobileRow(doc) {
+  const v = getFileVisual(doc.file_name);
+  return `
+    <div class="flex items-center bg-white rounded-2xl border border-slate-200">
+      <button data-action="open" data-id="${esc(doc.id)}" class="flex-1 min-w-0 flex items-center gap-3 p-3 text-left">
+        <span class="w-12 h-12 shrink-0 rounded-xl ${v.cls} flex items-center justify-center"><i data-lucide="${v.icon}" class="w-6 h-6"></i></span>
+        <span class="min-w-0">
+          <span class="block truncate text-base font-semibold">${esc(doc.title)}</span>
+          <span class="block text-sm text-slate-500">${esc(doc.category)}, ${formatDate(doc.created_at)}</span>
+        </span>
+      </button>
+      <button data-action="detail" data-id="${esc(doc.id)}" aria-label="Detail" class="p-4 text-slate-500"><i data-lucide="more-vertical" class="w-5 h-5"></i></button>
+    </div>`;
+}
+
+// Mengembalikan true jika tampilan HP sudah digambar di sini
+function renderMobile(filtered, q) {
+  const mobile = mobileQuery.matches;
+  const isHome = mobile && !showAllOnMobile && !q && currentScope === "ALL" && currentCategory === "ALL";
+  const home = document.getElementById("mobile-home");
+  home.classList.toggle("hidden", !isHome);
+  ["toolbar", "scope-pills", "doc-list"].forEach((id) => document.getElementById(id).classList.toggle("hidden", isHome));
+  if (!mobile) return false;
+
+  if (isHome) {
+    const tiles = [
+      ["Identitas", "id-card", "row-span-2"],
+      ["Keuangan", "wallet", ""],
+      ["Properti", "house", ""],
+      ["Pendidikan", "graduation-cap", ""],
+      ["Kesehatan", "heart-pulse", ""],
+      ["Umum", "folder", "col-span-2"]
+    ];
+    home.innerHTML = `
+      <div class="grid grid-cols-2 gap-4 p-1">
+        ${tiles.map(([cat, icon, cls]) => `
+          <button data-cat="${cat}" class="neu ${cls} min-h-[6rem] rounded-3xl p-4 flex flex-col justify-between items-start text-left">
+            <i data-lucide="${icon}" class="w-7 h-7" style="color:var(--accent)"></i>
+            <span><span class="block text-base font-bold">${cat}</span><span class="block text-sm">${allDocuments.filter((d) => d.category === cat).length} dokumen</span></span>
+          </button>`).join("")}
+      </div>
+      <h2 class="text-lg font-bold mt-6 mb-3">Terakhir diunggah</h2>
+      <div class="space-y-2">${allDocuments.slice(0, 3).map(mobileRow).join("") || '<p class="text-slate-500">Belum ada dokumen. Ketuk Tambah untuk memotret yang pertama.</p>'}</div>`;
+  } else {
+    docListEl.innerHTML = `<div class="space-y-2">${filtered.map(mobileRow).join("") || '<p class="text-center text-slate-500 py-10">Dokumen tidak ditemukan.</p>'}</div>`;
+  }
+  refreshIcons();
+  return true;
+}
+
+function goMobile(showAll) {
+  showAllOnMobile = showAll;
+  currentScope = "ALL";
+  currentCategory = "ALL";
+  searchInput.value = "";
+  filterCategory.value = "ALL";
+  updateNavUI();
+  renderDocuments();
+  window.scrollTo(0, 0);
+}
+document.getElementById("nav-home").addEventListener("click", () => goMobile(false));
+document.getElementById("nav-all").addEventListener("click", () => goMobile(true));
+document.getElementById("mobile-home").addEventListener("click", (e) => {
+  const tile = e.target.closest("[data-cat]");
+  if (tile) window.selectCategory(tile.dataset.cat);
+});
+mobileQuery.addEventListener("change", renderDocuments);
+
+document.getElementById("preview-close").addEventListener("click", () => {
+  document.getElementById("preview").classList.add("hidden");
+  document.getElementById("preview-body").innerHTML = "";
+});
+
+// Kamera: paksa kamera belakang hanya saat tombol kamera ditekan
+const defaultAccept = fileInput.accept;
+document.getElementById("btn-camera").addEventListener("click", () => {
+  fileInput.accept = "image/*";
+  fileInput.setAttribute("capture", "environment");
+  fileInput.click();
+});
+fileInput.addEventListener("pointerdown", () => {
+  fileInput.accept = defaultAccept;
+  fileInput.removeAttribute("capture");
+});
+
+// === ANIMASI ===
+// Putar animasi hanya saat halaman berganti, bukan di setiap ketikan pencarian
+let lastView = "";
+function animateView() {
+  const key = [mobileQuery.matches, showAllOnMobile, currentScope, currentCategory, viewMode, !!searchInput.value].join("|");
+  if (key === lastView) return;
+  lastView = key;
+  ["mobile-home", "toolbar", "doc-list"].forEach((id) => {
+    const el = document.getElementById(id);
+    el.classList.remove("masuk");
+    void el.offsetWidth; // memaksa browser mengulang animasi
+    el.classList.add("masuk");
+  });
+}
+
+// Beri efek memudar sebelum panel benar-benar ditutup
+function fadeOut(el, done) {
+  el.classList.add("closing");
+  setTimeout(() => {
+    done();
+    el.classList.remove("closing");
+  }, 180);
+}
+const hideUpload = window.closeUploadModal;
+const hideDrawer = window.closeDetailDrawer;
+window.closeUploadModal = () => {
+  if (!uploadModal.classList.contains("hidden")) fadeOut(uploadModal, hideUpload);
+};
+window.closeDetailDrawer = () => {
+  if (!detailDrawer.classList.contains("hidden")) fadeOut(detailDrawer, hideDrawer);
+};
+
+// === EDIT DOKUMEN ===
+let editingDoc = null;
+
+function setFormMode(doc) {
+  editingDoc = doc;
+  const canReplace = !doc || doc.owner_id === currentUser.id;
+  uploadModal.querySelector("h2").textContent = doc ? "Edit dokumen" : "Upload Dokumen Baru";
+  btnUpload.textContent = doc ? "Simpan Perubahan" : "Simpan Dokumen";
+  fileInput.required = !doc;
+  fileInput.parentElement.parentElement.classList.toggle("hidden", !canReplace);
+  fileLabel.textContent = doc ? "Ganti file (kosongkan jika tidak diganti)" : "Pilih atau seret file ke sini";
+}
+
+const showUpload = window.openUploadModal;
+window.openUploadModal = () => {
+  uploadForm.reset();
+  setFormMode(null);
+  showUpload();
+};
+window.openEdit = (id) => {
+  const doc = allDocuments.find((d) => String(d.id) === String(id));
+  if (!doc) return;
+  uploadForm.reset();
+  setFormMode(doc);
+  document.getElementById("doc-title").value = doc.title;
+  document.getElementById("doc-category").value = doc.category;
+  document.getElementById("doc-shared").checked = doc.is_shared;
+  window.closeDetailDrawer();
+  showUpload();
+};
+
+// Dijalankan lebih dulu (capture) agar mode edit tidak ikut mengunggah dokumen baru
+uploadForm.addEventListener("submit", async (e) => {
+  if (!editingDoc) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const doc = editingDoc;
+  const file = fileInput.files[0];
+  const changes = {
+    title: document.getElementById("doc-title").value.trim(),
+    category: document.getElementById("doc-category").value,
+    is_shared: document.getElementById("doc-shared").checked
+  };
+  let newKey = null;
+  btnUpload.disabled = true;
+  btnUpload.textContent = "Menyimpan...";
+  try {
+    if (file) {
+      newKey = `${currentUser.id}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const { error } = await sb.storage.from(BUCKET_NAME).upload(newKey, file);
+      if (error) throw error;
+      Object.assign(changes, { file_key: newKey, file_name: file.name, file_size: file.size, mime_type: file.type });
+    }
+    const { data, error } = await sb.from("documents").update(changes).eq("id", doc.id).select("id");
+    if (error || !data.length) throw error || new Error("Anda tidak punya izin mengubah dokumen ini.");
+    // File lama dibuang hanya setelah data berhasil menunjuk ke file baru
+    if (newKey) await sb.storage.from(BUCKET_NAME).remove([doc.file_key]);
+    window.closeUploadModal();
+    showToast("Perubahan disimpan.");
+    await loadDocuments();
+  } catch (err) {
+    if (newKey) await sb.storage.from(BUCKET_NAME).remove([newKey]);
+    showToast("Gagal menyimpan: " + err.message, "error");
+  } finally {
+    btnUpload.disabled = false;
+    btnUpload.textContent = editingDoc ? "Simpan Perubahan" : "Simpan Dokumen";
+  }
+}, true);
 
 refreshIcons();
 initAuth();
