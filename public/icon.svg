@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#7C86D6"/><stop offset="1" stop-color="#3D468F"/>
+  </linearGradient></defs>
+  <rect width="512" height="512" rx="112" fill="url(#g)"/>
+  <!-- atap rumah: keluarga -->
+  <path d="M96 232 256 104l160 128" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- lembar dokumen: arsip -->
+  <rect x="152" y="236" width="208" height="180" rx="28" fill="#fff"/>
+  <path d="M196 292h120M196 336h120M196 380h72" stroke="#4A54A3" stroke-width="20" stroke-linecap="round"/>
+</svg>
