@@ -36,6 +36,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // State
 let currentUser = null;
+let displayName = "";
+const ownerNames = new Map();
 let userRole = "member";
 let allDocuments = [];
 let currentScope = "ALL";
@@ -209,8 +211,13 @@ document.addEventListener("click", (e) => {
   const doc = allDocuments.find((d) => String(d.id) === btn.dataset.id);
   if (!doc) return;
   if (btn.dataset.action === "open") window.openDocument(doc.file_key);
+  if (btn.dataset.action === "download") downloadDocument(doc);
   if (btn.dataset.action === "detail") window.openDetailDrawer(doc.id);
   if (btn.dataset.action === "edit") window.openEdit(doc.id);
+  if (btn.dataset.action === "edit-inline") {
+    window.openDetailDrawer(doc.id);
+    editDetailInline(doc);
+  }
   if (btn.dataset.action === "delete") window.deleteDocument(doc.id, doc.file_key);
 }, true);
 
@@ -229,11 +236,11 @@ function formatDate(iso) {
 
 function getFileVisual(fileName = "") {
   const ext = fileName.split(".").pop().toLowerCase();
-  if (ext === "pdf") return { icon: "file-text", cls: "bg-red-50 text-red-600", label: "PDF" };
-  if (["jpg", "jpeg", "png", "webp"].includes(ext)) return { icon: "image", cls: "bg-blue-50 text-blue-600", label: ext.toUpperCase() };
-  if (["doc", "docx"].includes(ext)) return { icon: "file-type", cls: "bg-indigo-50 text-indigo-600", label: "DOC" };
-  if (["xls", "xlsx"].includes(ext)) return { icon: "sheet", cls: "bg-emerald-50 text-emerald-600", label: "XLS" };
-  return { icon: "file", cls: "bg-slate-100 text-slate-600", label: "FILE" };
+  if (ext === "pdf") return { icon: "file-text", cls: "file-navy", label: "PDF" };
+  if (["jpg", "jpeg", "png", "webp"].includes(ext)) return { icon: "image", cls: "file-navy", label: ext.toUpperCase() };
+  if (["doc", "docx"].includes(ext)) return { icon: "file-type", cls: "file-navy", label: "DOC" };
+  if (["xls", "xlsx"].includes(ext)) return { icon: "sheet", cls: "file-navy", label: "XLS" };
+  return { icon: "file", cls: "file-navy", label: "FILE" };
 }
 
 // === MODAL & DRAWER ===
@@ -271,7 +278,7 @@ window.openDetailDrawer = (id) => {
       <div class="flex justify-between"><span class="text-slate-500">Ukuran</span><span class="font-medium text-slate-900">${formatBytes(doc.file_size)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Diunggah</span><span class="font-medium text-slate-900">${formatDate(doc.created_at)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Akses</span><span class="font-medium ${doc.is_shared ? "text-emerald-700" : "text-slate-700"}">${doc.is_shared ? "Keluarga" : "Privat"}</span></div>
-      <div class="flex justify-between"><span class="text-slate-500">Pemilik</span><span class="font-medium text-slate-900 truncate max-w-[180px]">${esc(doc.owner_email || "-")}</span></div>
+      <div class="flex justify-between gap-3"><span class="text-slate-500">Pemilik</span><span class="font-medium text-slate-900 text-right break-words max-w-[65%]">${esc(getOwnerName(doc))}</span></div>
     </div>
   `;
 
@@ -389,8 +396,8 @@ async function initAuth() {
   userRole = allowed.role;
   document.getElementById("user-name-desktop").textContent = allowed.name;
   const headerName = allowed.name || currentUser.email;
-  document.getElementById("user-name-header").textContent = headerName;
-  document.getElementById("user-avatar-header").textContent = headerName.charAt(0).toUpperCase();
+  displayName = headerName;
+  if (allowed.name?.trim()) ownerNames.set(currentUser.email.toLowerCase(), allowed.name.trim());
   document.getElementById("user-role-desktop").textContent = allowed.role;
   document.getElementById("user-avatar").textContent = (allowed.name || "A").charAt(0).toUpperCase();
   showScreen("app");
@@ -516,6 +523,27 @@ filterCategory?.addEventListener("change", () => {
 searchInput?.addEventListener("input", renderDocuments);
 
 // === LOAD & RENDER ===
+function getOwnerName(doc) {
+  const storedName = typeof doc.owner_name === "string" ? doc.owner_name.trim() : "";
+  const lookupName = ownerNames.get((doc.owner_email || "").toLowerCase());
+  return storedName || lookupName || "Nama tidak tersedia";
+}
+
+async function loadOwnerNames(documents) {
+  const emails = [...new Set(documents.map(doc => doc.owner_email).filter(Boolean))]
+    .filter(email => !ownerNames.has(email.toLowerCase()));
+  if (!emails.length) return;
+  try {
+    const { data, error } = await sb.from("allowed_users").select("email, name").in("email", emails);
+    if (error) return;
+    for (const user of data || []) {
+      if (user.email && user.name?.trim()) ownerNames.set(user.email.toLowerCase(), user.name.trim());
+    }
+  } catch {
+    // Nama yang tidak tersedia ditangani oleh getOwnerName.
+  }
+}
+
 async function loadDocuments() {
   const { data, error } = await sb
     .from("documents")
@@ -528,6 +556,7 @@ async function loadDocuments() {
   }
 
   allDocuments = data || [];
+  await loadOwnerNames(allDocuments);
   updateStats();
   renderSidebarCategories();
   renderDocuments();
@@ -546,6 +575,35 @@ function updateStats() {
   document.getElementById("sidebar-storage-pct").textContent = `${pct.toFixed(1)}%`;
   document.getElementById("sidebar-storage-bar").style.width = `${Math.max(pct, totalBytes > 0 ? 2 : 0)}%`;
   document.getElementById("sidebar-storage-text").textContent = `${formatBytes(totalBytes)} dari 1 GB`;
+}
+
+async function downloadDocument(doc) {
+  try {
+    const { data, error } = await sb.storage.from(BUCKET_NAME).createSignedUrl(doc.file_key, 300, { download: doc.file_name });
+    if (error || !data?.signedUrl) throw error || new Error("Tautan unduh tidak tersedia.");
+    const link = document.createElement("a");
+    link.href = data.signedUrl;
+    link.download = doc.file_name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (error) {
+    showToast("Gagal mengunduh: " + error.message, "error");
+  }
+}
+
+function desktopDocumentActions(doc) {
+  const canEdit = doc.owner_id === currentUser.id || userRole === "admin";
+  const actions = [
+    ["open", "eye", "Buka dokumen"],
+    ["download", "download", "Unduh dokumen"],
+    ...(canEdit ? [["edit-inline", "pencil", "Edit dokumen"], ["delete", "trash-2", "Hapus dokumen"]] : [])
+  ];
+  return `<div class="document-actions" role="group" aria-label="Aksi dokumen">
+    ${actions.map(([action, icon, label]) => `<button type="button" data-action="${action}" data-id="${esc(doc.id)}" title="${label}" aria-label="${label}">
+      <i data-lucide="${icon}" class="w-5 h-5" aria-hidden="true"></i>
+    </button>`).join("")}
+  </div>`;
 }
 
 function renderDocuments() {
@@ -634,10 +692,7 @@ function renderDocuments() {
                   <td class="py-3 px-4 hidden md:table-cell text-xs text-slate-500">${formatBytes(doc.file_size)}</td>
                   <td class="py-3 px-4 hidden lg:table-cell text-xs text-slate-500">${formatDate(doc.created_at)}</td>
                   <td class="py-3 px-4 text-right whitespace-nowrap">
-                    <button data-action="open" data-id="${esc(doc.id)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-medium transition">Buka</button>
-                    <button data-action="detail" data-id="${esc(doc.id)}" class="p-1.5 ml-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition" title="Detail">
-                      <i data-lucide="info" class="w-4 h-4"></i>
-                    </button>
+                    ${desktopDocumentActions(doc)}
                   </td>
                 </tr>
               `;
@@ -658,16 +713,13 @@ function renderDocuments() {
                   <div class="w-10 h-10 rounded-xl ${v.cls} flex items-center justify-center">
                     <i data-lucide="${v.icon}" class="w-5 h-5"></i>
                   </div>
-                  <button data-action="detail" data-id="${esc(doc.id)}" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-                    <i data-lucide="more-vertical" class="w-4 h-4"></i>
-                  </button>
                 </div>
                 <h3 class="text-sm font-semibold text-slate-900 truncate mb-0.5">${esc(doc.title)}</h3>
                 <p class="text-[11px] text-slate-400 truncate mb-4">${esc(doc.category)} • ${formatBytes(doc.file_size)}</p>
               </div>
-              <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <span class="text-[10px] font-medium ${doc.is_shared ? "text-emerald-700" : "text-slate-500"}">${doc.is_shared ? "Keluarga" : "Privat"}</span>
-                <button data-action="open" data-id="${esc(doc.id)}" class="text-xs font-semibold text-slate-900 hover:underline">Buka</button>
+                ${desktopDocumentActions(doc)}
               </div>
             </div>
           `;
@@ -910,6 +962,21 @@ function mobileCard(doc) {
     </article>`;
 }
 
+function timeGreeting() {
+  const hour = new Date().getHours();
+  if (hour >= 4 && hour < 11) return "Selamat pagi";
+  if (hour >= 11 && hour < 15) return "Selamat siang";
+  if (hour >= 15 && hour < 18) return "Selamat sore";
+  return "Selamat malam";
+}
+
+function refreshHomeGreeting() {
+  const greeting = document.getElementById("greeting-time");
+  if (greeting) greeting.textContent = timeGreeting();
+}
+setInterval(refreshHomeGreeting, 60000);
+document.addEventListener("visibilitychange", refreshHomeGreeting);
+
 let thumbnailObserver = null;
 const thumbnailQueue = [];
 const thumbnailCache = new Map();
@@ -1015,6 +1082,10 @@ function renderMobile(filtered, q) {
       ["Umum", "folder", "col-span-2"]
     ];
     home.innerHTML = `
+      <div id="home-greeting">
+        <p id="greeting-time" class="greeting-time">${timeGreeting()}</p>
+        <h1 class="greeting-name">${esc(displayName)}</h1>
+      </div>
       <div class="grid grid-cols-2 gap-4 p-1">
         ${tiles.map(([cat, icon, cls]) => `
           <button data-cat="${cat}" class="neu ${cls} min-h-[6rem] rounded-3xl p-4 flex flex-col justify-between items-start text-left">
