@@ -1,5 +1,5 @@
-const CACHE_NAME = "arsip-dokumen-v1";
-const STATIC_ASSETS = ["/", "/index.html", "/app.js", "/manifest.json"];
+const CACHE_NAME = "arsip-dokumen-v3";
+const STATIC_ASSETS = ["/", "/index.html", "/app.js", "/dark-theme.css", "/login-theme.css", "/icon.svg", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
