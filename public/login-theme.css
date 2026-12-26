@@ -1,0 +1,74 @@
+#login-screen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #132b46;
+}
+#login-screen::before, #login-screen::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+#login-screen::before {
+  inset: -25%;
+  background: radial-gradient(ellipse at 22% 32%, #426f9b 0%, transparent 43%),
+              radial-gradient(ellipse at 80% 70%, #246477 0%, transparent 38%),
+              radial-gradient(ellipse at 50% 85%, #243e65 0%, transparent 45%);
+  animation: login-drift 22s ease-in-out infinite alternate;
+}
+#login-screen::after {
+  inset: 0;
+  background: linear-gradient(145deg, #10243a20, #0d203b65);
+}
+.login-orbit {
+  position: absolute;
+  z-index: -1;
+  width: min(75vw, 620px);
+  aspect-ratio: 1;
+  left: -22%;
+  bottom: -42%;
+  border: 1px solid #a5d8ff30;
+  border-radius: 50%;
+  box-shadow: 0 0 0 36px #a5d8ff09, 0 0 0 76px #a5d8ff08, 0 0 0 120px #a5d8ff06;
+  animation: login-orbit 18s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+#login-screen > .login-panel {
+  position: relative;
+  border: 1px solid #ffffff80 !important;
+  border-radius: 26px;
+  background: #e8edf4 !important;
+  box-shadow: 0 24px 70px #07182e66, 0 1px 0 #ffffffaa inset !important;
+  animation: login-appear .45s ease-out;
+}
+.login-logo {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 15px;
+  box-shadow: 0 5px 14px #244b7540;
+}
+#btn-login { background: #244b75 !important; color: #fff !important; min-height: 46px; }
+#btn-login:hover { background: #345e86 !important; }
+:root[data-theme="dark"] #login-screen { background: #05080d; }
+:root[data-theme="dark"] #login-screen::before {
+  background: radial-gradient(ellipse at 22% 32%, #15374b 0%, transparent 43%),
+              radial-gradient(ellipse at 80% 70%, #12372e 0%, transparent 38%),
+              radial-gradient(ellipse at 50% 85%, #15253e 0%, transparent 45%);
+}
+:root[data-theme="dark"] #login-screen > .login-panel {
+  background: #0d1622 !important;
+  border-color: #35536b !important;
+  box-shadow: 0 22px 64px #000a, 0 0 24px #59d5e81c !important;
+}
+:root[data-theme="dark"] #btn-login { background: #59d5e8 !important; color: #08202b !important; }
+:root[data-theme="dark"] #btn-login:hover { background: #8ae4f0 !important; }
+@keyframes login-drift { from { transform: translate(-2%, -1%) scale(1); } to { transform: translate(3%, 2%) scale(1.08); } }
+@keyframes login-orbit { from { transform: translate(0, 0); } to { transform: translate(12%, -10%); } }
+@keyframes login-appear { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  #login-screen::before, .login-orbit, #login-screen > .login-panel { animation: none; }
+}
