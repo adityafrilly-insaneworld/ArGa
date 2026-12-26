@@ -117,6 +117,8 @@ function showToast(message, type = "success", options = {}) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "toast-choice";
+    if (label === "Hapus") button.classList.add("is-destructive");
+    if (label === "Keluar") button.classList.add("is-caution");
     button.textContent = label;
     button.addEventListener("click", () => { dismiss(); onClick(); });
     el.appendChild(button);
