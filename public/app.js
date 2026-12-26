@@ -30,7 +30,10 @@ const SUPABASE_URL = "https://jcreiuldnsdttwvusduf.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjcmVpdWxkbnNkdHR3dnVzZHVmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwMTQxMTAsImV4cCI6MjExMzU5MDExMH0.GCXgOlPBkPJ8k2Fp0InOoZ5pWVovbzOEPfQY7Arg6uM";
 const BUCKET_NAME = "dokumen-pribadi";
 const MAX_STORAGE_BYTES = 1024 * 1024 * 1024; // 1 GB
-const CATEGORIES = ["Identitas", "Pendidikan", "Keuangan", "Properti", "Kesehatan", "Transportasi", "Sertifikat", "Umum"];
+const CATEGORIES = ["Identitas", "Pendidikan", "Keuangan", "Properti", "Kesehatan", "Transportasi", "Sertifikat", "Pernikahan", "Ketenagakerjaan", "Umum"];
+function categoryLabel(category) {
+  return category === "Identitas" ? "Identitas & Kependudukan" : category;
+}
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -103,9 +106,12 @@ function showToast(message, type = "success", options = {}) {
     closed = true;
     clearTimeout(resultTimer);
     if (activeFeedbackDismiss === dismiss) activeFeedbackDismiss = null;
-    if (immediate) { el.remove(); return; }
+    if (immediate) { el.remove(); toastContainer.classList.remove("is-visible"); return; }
     el.classList.add("leaving");
-    setTimeout(() => el.remove(), 230);
+    setTimeout(() => {
+      el.remove();
+      if (!activeFeedbackDismiss) toastContainer.classList.remove("is-visible");
+    }, 230);
   };
   actions.forEach(({ label, onClick }) => {
     const button = document.createElement("button");
@@ -116,6 +122,7 @@ function showToast(message, type = "success", options = {}) {
     el.appendChild(button);
   });
   toastContainer.appendChild(el);
+  toastContainer.classList.add("is-visible");
   activeFeedbackDismiss = dismiss;
   if (type === "confirm") {
     el.addEventListener("keydown", event => {
@@ -273,7 +280,7 @@ window.openDetailDrawer = (id) => {
       </div>
     </div>
     <div class="border-t border-slate-100 pt-4 space-y-3 text-xs">
-      <div class="flex justify-between"><span class="text-slate-500">Kategori</span><span class="font-medium text-slate-900">${esc(doc.category)}</span></div>
+      <div class="flex justify-between gap-3"><span class="text-slate-500">Kategori</span><span class="font-medium text-slate-900 text-right">${esc(categoryLabel(doc.category))}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Format</span><span class="font-medium text-slate-900">${visual.label}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Ukuran</span><span class="font-medium text-slate-900">${formatBytes(doc.file_size)}</span></div>
       <div class="flex justify-between"><span class="text-slate-500">Diunggah</span><span class="font-medium text-slate-900">${formatDate(doc.created_at)}</span></div>
@@ -283,11 +290,12 @@ window.openDetailDrawer = (id) => {
   `;
 
   document.getElementById("detail-actions").innerHTML = `
-    <button data-action="open" data-id="${esc(doc.id)}" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold py-2.5 rounded-xl transition">
-      Buka / Unduh
+    <button data-action="open" data-id="${esc(doc.id)}" class="detail-action" aria-label="Buka dokumen">
+      <i data-lucide="eye" aria-hidden="true"></i><span>Buka</span>
     </button>
-    ${canDelete ? `<button id="detail-edit" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-semibold">Edit</button>` : ""}
-    ${canDelete ? `<button data-action="delete" data-id="${esc(doc.id)}" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold transition">Hapus</button>` : ""}
+    <button data-action="download" data-id="${esc(doc.id)}" class="detail-action" aria-label="Unduh dokumen"><i data-lucide="download" aria-hidden="true"></i><span>Unduh</span></button>
+    ${canDelete ? `<button id="detail-edit" class="detail-action" aria-label="Edit dokumen"><i data-lucide="pencil" aria-hidden="true"></i><span>Edit</span></button>` : ""}
+    ${canDelete ? `<button data-action="delete" data-id="${esc(doc.id)}" class="detail-action" aria-label="Hapus dokumen"><i data-lucide="trash-2" aria-hidden="true"></i><span>Hapus</span></button>` : ""}
   `;
 
   detailDrawer.classList.remove("hidden");
@@ -308,7 +316,7 @@ function editDetailInline(doc) {
       <div>
         <label for="detail-category-input" class="block text-sm font-semibold mb-1.5">Kategori</label>
         <select id="detail-category-input" class="detail-field">
-          ${CATEGORIES.map(cat => `<option value="${esc(cat)}" ${cat === doc.category ? "selected" : ""}>${esc(cat)}</option>`).join("")}
+          ${CATEGORIES.map(cat => `<option value="${esc(cat)}" ${cat === doc.category ? "selected" : ""}>${esc(categoryLabel(cat))}</option>`).join("")}
         </select>
       </div>
       <p class="text-xs text-slate-500 break-words">File: ${esc(doc.file_name)}</p>
@@ -464,8 +472,8 @@ function updateNavUI() {
     SHARED: ["Dibagikan Keluarga", "Arsip yang dapat dilihat oleh anggota keluarga terdaftar."]
   };
   if (currentCategory !== "ALL") {
-    document.getElementById("page-title").textContent = currentCategory;
-    document.getElementById("page-subtitle").textContent = `Daftar dokumen dalam kategori ${currentCategory}.`;
+    document.getElementById("page-title").textContent = categoryLabel(currentCategory);
+    document.getElementById("page-subtitle").textContent = `Daftar dokumen dalam kategori ${categoryLabel(currentCategory)}.`;
   } else {
     document.getElementById("page-title").textContent = titles[currentScope][0];
     document.getElementById("page-subtitle").textContent = titles[currentScope][1];
@@ -483,7 +491,7 @@ function renderSidebarCategories() {
       <button onclick="selectCategory('${cat}')" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
         active ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
       }">
-        <span class="flex items-center gap-2"><i data-lucide="folder" class="w-3.5 h-3.5 text-slate-400"></i> ${cat}</span>
+        <span class="flex items-center gap-2"><i data-lucide="folder" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i> ${esc(categoryLabel(cat))}</span>
         <span class="text-[11px] text-slate-400">${count}</span>
       </button>
     `;
@@ -611,6 +619,7 @@ function renderDocuments() {
   document.getElementById("view-list").setAttribute("aria-pressed", String(viewMode === "list"));
   document.getElementById("view-grid").setAttribute("aria-pressed", String(viewMode === "grid"));
   const homeActive = !showAllOnMobile && !q && currentScope === "ALL" && currentCategory === "ALL";
+  document.getElementById("bottom-nav").dataset.page = homeActive ? "home" : "all";
   [["nav-home", homeActive], ["nav-all", !homeActive]].forEach(([id, active]) => {
     const button = document.getElementById(id);
     if (active) button.setAttribute("aria-current", "page");
@@ -683,7 +692,7 @@ function renderDocuments() {
                       </div>
                     </div>
                   </td>
-                  <td class="py-3 px-4 hidden sm:table-cell text-xs text-slate-600">${esc(doc.category)}</td>
+                  <td class="py-3 px-4 hidden sm:table-cell text-xs text-slate-600">${esc(categoryLabel(doc.category))}</td>
                   <td class="py-3 px-4 hidden md:table-cell">
                     ${doc.is_shared
                       ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Keluarga</span>`
@@ -715,7 +724,7 @@ function renderDocuments() {
                   </div>
                 </div>
                 <h3 class="text-sm font-semibold text-slate-900 truncate mb-0.5">${esc(doc.title)}</h3>
-                <p class="text-[11px] text-slate-400 truncate mb-4">${esc(doc.category)} • ${formatBytes(doc.file_size)}</p>
+                <p class="text-[11px] text-slate-400 truncate mb-4">${esc(categoryLabel(doc.category))} • ${formatBytes(doc.file_size)}</p>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <span class="text-[10px] font-medium ${doc.is_shared ? "text-emerald-700" : "text-slate-500"}">${doc.is_shared ? "Keluarga" : "Privat"}</span>
@@ -936,7 +945,7 @@ function mobileRow(doc) {
         <span class="w-12 h-12 shrink-0 rounded-xl ${v.cls} flex items-center justify-center"><i data-lucide="${v.icon}" class="w-6 h-6"></i></span>
         <span class="min-w-0">
           <span class="block truncate text-base font-semibold">${esc(doc.title)}</span>
-          <span class="block text-sm text-slate-500">${esc(doc.category)}, ${formatDate(doc.created_at)}</span>
+          <span class="block text-sm text-slate-500">${esc(categoryLabel(doc.category))}, ${formatDate(doc.created_at)}</span>
         </span>
       </button>
       <button data-action="detail" data-id="${esc(doc.id)}" aria-label="Detail" class="p-4 text-slate-500"><i data-lucide="more-vertical" class="w-5 h-5"></i></button>
@@ -953,7 +962,7 @@ function mobileCard(doc) {
         </span>
         <span class="card-caption">
           <span class="card-title">${esc(doc.title)}</span>
-          <span class="card-meta">${esc(doc.category)} · ${visual.label}</span>
+          <span class="card-meta">${esc(categoryLabel(doc.category))} · ${visual.label}</span>
         </span>
       </button>
       <button data-action="detail" data-id="${esc(doc.id)}" class="card-detail" aria-label="Detail ${esc(doc.title)}">
@@ -1072,33 +1081,35 @@ function renderMobile(filtered, q) {
 
   if (isHome) {
     const tiles = [
-      ["Identitas", "id-card", "row-span-2"],
-      ["Keuangan", "wallet", ""],
-      ["Properti", "house", ""],
-      ["Pendidikan", "graduation-cap", ""],
-      ["Kesehatan", "heart-pulse", ""],
-      ["Transportasi", "car-front", ""],
-      ["Sertifikat", "award", ""],
-      ["Umum", "folder", "col-span-2"]
+      ["Identitas", "id-card"],
+      ["Keuangan", "wallet"],
+      ["Properti", "house"],
+      ["Pendidikan", "graduation-cap"],
+      ["Kesehatan", "heart-pulse"],
+      ["Transportasi", "car-front"],
+      ["Sertifikat", "award"],
+      ["Pernikahan", "heart-handshake"],
+      ["Ketenagakerjaan", "briefcase-business"],
+      ["Umum", "folder"]
     ];
     home.innerHTML = `
       <div id="home-greeting">
         <p id="greeting-time" class="greeting-time">${timeGreeting()}</p>
         <h1 class="greeting-name">${esc(displayName)}</h1>
       </div>
-      <div class="grid grid-cols-2 gap-4 p-1">
-        ${tiles.map(([cat, icon, cls]) => `
-          <button data-cat="${cat}" class="neu ${cls} min-h-[6rem] rounded-3xl p-4 flex flex-col justify-between items-start text-left">
+      <div class="category-grid">
+        ${tiles.map(([cat, icon], index) => `
+          <button data-cat="${cat}" class="neu category-tile" style="--tile-index:${index}">
             ${cat === "Transportasi" ? `
-              <span class="flex items-center gap-2" style="color:var(--accent)" aria-hidden="true">
+              <span class="transport-icons flex items-center gap-2" style="color:var(--accent)" aria-hidden="true">
                 <i data-lucide="car-front" class="w-7 h-7"></i>
                 <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M8 8 5 6H3m13 2 3-2h2M5 6 4 3m15 3 1-3M8 8h8l2 5-3 4H9l-3-4z"/>
                   <path d="M10 17v3a2 2 0 0 0 4 0v-3"/>
                   <ellipse cx="12" cy="11.5" rx="2.5" ry="1.5"/>
                 </svg>
-              </span>` : `<i data-lucide="${icon}" class="${cat === "Identitas" ? "identity-tile-icon" : "w-7 h-7"} shrink-0" style="color:var(--accent)"></i>`}
-            <span><span class="block text-base font-bold">${cat}</span><span class="block text-sm">${allDocuments.filter((d) => d.category === cat).length} dokumen</span></span>
+              </span>` : `<i data-lucide="${icon}" class="shrink-0" style="color:var(--accent)" aria-hidden="true"></i>`}
+            <span><span class="category-title">${esc(categoryLabel(cat))}</span><span class="category-count">${allDocuments.filter((d) => d.category === cat).length} dokumen</span></span>
           </button>`).join("")}
       </div>
       <h2 class="text-lg font-bold mt-6 mb-3">Terakhir diunggah</h2>
